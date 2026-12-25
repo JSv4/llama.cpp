@@ -656,6 +656,7 @@ void add_eval_cases_conv(std::vector<std::unique_ptr<test_case>> & test_cases) {
     test_cases.emplace_back(new test_im2col(GGML_TYPE_F32, GGML_TYPE_F16, GGML_TYPE_F16));
     test_cases.emplace_back(new test_im2col(GGML_TYPE_F32, GGML_TYPE_F32, GGML_TYPE_BF16));
     test_cases.emplace_back(new test_im2col(GGML_TYPE_F32, GGML_TYPE_F16, GGML_TYPE_BF16));
+    test_cases.emplace_back(new test_im2col(GGML_TYPE_F16, GGML_TYPE_F16, GGML_TYPE_F16));
     for (int s0 : {1, 3}) {
         for (int s1 : {1, 3}) {
             for (int p0 : {0, 3}) {
