@@ -1260,6 +1260,8 @@ void add_eval_cases_gemm(std::vector<std::unique_ptr<test_case>> & test_cases) {
                 test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, m, 37, k, {1, 1}, {2, 3}));
             }
         }
+        // one odd row per batch: with a 2-byte type, the batches do not all start at a 4-byte aligned address
+        test_cases.emplace_back(new test_mul_mat(type_a, GGML_TYPE_F32, 1, 1, 37, {2, 3}, {1, 1}));
         // non-contiguous: permuted dims, rows wider than K; then a weight scale per row of A
         for (int64_t k : {3, 8, 9}) {
             for (int64_t m : {3, 17}) {
