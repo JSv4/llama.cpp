@@ -588,6 +588,8 @@ void add_eval_cases_conv(std::vector<std::unique_ptr<test_case>> & test_cases) {
         }
     }
 
+    test_cases.emplace_back(new test_pool1d(GGML_OP_POOL_AVG, GGML_TYPE_F16, {10, 3, 2, 1}));
+
     for (ggml_type type_input : {GGML_TYPE_F32}) {
         for (ggml_op_pool pool_type : {GGML_OP_POOL_AVG, GGML_OP_POOL_MAX}) {
             for (int k0 : {1, 2, 3}) {
