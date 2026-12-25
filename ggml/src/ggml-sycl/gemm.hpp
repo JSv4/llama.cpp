@@ -35,6 +35,17 @@ public:
         else static_assert(0);
     }
 
+    // oneDNN asks for 64-byte aligned data on GPUs, its matmul is wrong for many shapes below 4 bytes: copy such data first
+    static const void * align_data(ggml_sycl_pool_alloc<uint8_t> & alloc, const void * data, dt type, dnnl_dim_t n_elements, const queue_ptr & q) {
+        const size_t type_size = dnnl::memory::data_type_size(type);
+        if (type_size != 2 || (uintptr_t) data % 4 == 0) {
+            return data;
+        }
+        void * res = alloc.alloc(n_elements * type_size);
+        q->memcpy(res, data, n_elements * type_size);
+        return res;
+    }
+
     static void gemm(ggml_backend_sycl_context & ctx, int m, int n, int k,
         const void * a, dt at, dnnl_dim_t stra0, dnnl_dim_t stra1, dnnl_dim_t stra2,
         const void * b, dt bt, dnnl_dim_t strb0, dnnl_dim_t strb1, dnnl_dim_t strb2,
@@ -48,6 +59,11 @@ public:
         const dnnl_dim_t ra    = batches_a / outer;
         const dnnl_dim_t rb    = batches_b / outer;
         GGML_ASSERT(ra * outer == batches_a && rb * outer == batches_b);
+
+        ggml_sycl_pool_alloc<uint8_t> a_alloc(ctx.pool());
+        ggml_sycl_pool_alloc<uint8_t> b_alloc(ctx.pool());
+        a = align_data(a_alloc, a, at, (batches_a - 1) * stra2 + (m - 1) * stra1 + (k - 1) * stra0 + 1, q);
+        b = align_data(b_alloc, b, bt, (batches_b - 1) * strb2 + (n - 1) * strb1 + (k - 1) * strb0 + 1, q);
 
         dnnl::memory::dims a_dims    = { outer, ra, m, k };
         dnnl::memory::dims a_strides = { stra2 * ra, stra2, stra1, stra0 };
