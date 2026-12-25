@@ -36,6 +36,10 @@
 
 #include <sycl/sycl.hpp>
 #include <sycl/backend.hpp>
+#ifdef __linux__
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 #ifdef GGML_SYCL_SUPPORT_LEVEL_ZERO_API
 #include <level_zero/ze_api.h>
 #include <level_zero/zes_api.h>
@@ -1974,10 +1978,27 @@ static void * ggml_backend_sycl_host_malloc(int device, size_t size) {
     void * ptr = nullptr;
     try {
         ggml_check_sycl();
-        // USM host memory is page-locked and device-accessible by construction
         auto & q = dpct::dev_mgr::instance().get_device(device).default_queue();
+#ifdef __linux__
+        // the memory of sycl::malloc_host is a mapping of the GPU driver, O_DIRECT reads into it fail with EFAULT
+        // registered memory works, but needs huge pages to be copied to the device at the same speed
+        const size_t alignment = size < MEM_SIZE_2M ? sysconf(_SC_PAGESIZE) : MEM_SIZE_2M;
+        const size_t padded_size = GGML_PAD(std::max(size, (size_t) 1), alignment);
+        if (padded_size >= size) { // no overflow
+            ptr = aligned_alloc(alignment, padded_size);
+        }
+        if (ptr != nullptr) {
+            if (alignment == MEM_SIZE_2M) {
+                madvise(ptr, padded_size, MADV_HUGEPAGE);
+            }
+            syclexp::prepare_for_device_copy(ptr, padded_size, q);
+        }
+#else
+        // USM host memory is page-locked and device-accessible by construction
         ptr = sycl::malloc_host(size, q, sycl::property_list{});
+#endif
     } catch (...) {
+        free(ptr);
         ptr = nullptr;
     }
     if (ptr == nullptr) {
@@ -1995,7 +2016,12 @@ static void ggml_backend_sycl_host_buffer_free_buffer(ggml_backend_buffer_t buff
     if (g_ggml_sycl_enable_host_pinned_mem) {
         const int device = ggml_backend_sycl_host_buffer_type_device(buffer->buft);
         auto & q = dpct::dev_mgr::instance().get_device(device).default_queue();
+#ifdef __linux__
+        SYCL_CHECK(CHECK_TRY_ERROR(syclexp::release_from_device_copy(buffer->context, q)));
+        free(buffer->context);
+#else
         SYCL_CHECK(CHECK_TRY_ERROR(sycl::free(buffer->context, q)));
+#endif
     } else {
         free_aligned_mem_host((void *) buffer->context);
     }
