@@ -1,27 +1,16 @@
 #include "pad_reflect_1d.hpp"
 
 static void pad_reflect_1d_kernel_f32(
-    const void *__restrict__ src0, void *__restrict__ dst, const int64_t ne0,
-    const int64_t ne00, const sycl::uint3 ne01, const int64_t ne02,
-    const int64_t ne03, const int64_t nb00, const int64_t nb01,
-    const int64_t nb02, const int64_t nb03, const int64_t nb0,
-    const int64_t nb1, const int64_t nb2, const int64_t nb3, const int p0,
-    const int p1, sycl::nd_item<3> item_ct1) {
+    const void *__restrict__ src0, void *__restrict__ dst,
+    const int64_t ne00, const int64_t ne02, const int64_t nb00,
+    const int64_t nb01, const int64_t nb02, const int64_t nb03,
+    const int64_t nb0, const int64_t nb1, const int64_t nb2,
+    const int64_t nb3, const int p0, const sycl::item<3> &item_ct1) {
 
-    const int64_t i3 = item_ct1.get_group(0);
-    const int64_t i2 = item_ct1.get_group(1);
-
-    const sycl::uint2 div_mod_packed =
-        fast_div_modulo(item_ct1.get_group(2), ne01);
-    const int64_t tile1 = div_mod_packed.y();
-    const int64_t tile0 = div_mod_packed.x();
-    const int64_t i1 = tile1;
-    const int64_t i0 =
-        item_ct1.get_local_id(2) + tile0 * item_ct1.get_local_range(2);
-
-    if (i0 >= ne0 || i1 >= ne01.z() || i2 >= ne02 || i3 >= ne03) {
-        return;
-    }
+    const int64_t i3 = item_ct1.get_id(0) / ne02;
+    const int64_t i2 = item_ct1.get_id(0) % ne02;
+    const int64_t i1 = item_ct1.get_id(1);
+    const int64_t i0 = item_ct1.get_id(2);
 
     const char *src0_ptr =
         (const char *)src0 + i3 * nb03 + i2 * nb02 + i1 * nb01;
@@ -42,8 +31,6 @@ static void pad_reflect_1d_kernel_f32(
     }
     const float value = *(const float *)(src0_ptr + src_idx * nb00);
     *(float *)(dst_ptr + i0 * nb0) = value;
-
-    GGML_UNUSED(p1);
 }
 
 void ggml_sycl_op_pad_reflect_1d(ggml_backend_sycl_context &ctx,
@@ -61,19 +48,12 @@ void ggml_sycl_op_pad_reflect_1d(ggml_backend_sycl_context &ctx,
 
     const int64_t ne00 = src0->ne[0];
     const int64_t ne01 = src0->ne[1];
-    const sycl::uint3 ne01_packed = init_fastdiv_values(ne01);
     const int64_t ne02 = src0->ne[2];
     const int64_t ne03 = src0->ne[3];
 
     const int64_t ne0 = dst->ne[0];
 
     GGML_ASSERT(ne0 == ne00 + p0 + p1);
-
-    constexpr int64_t bx = SYCL_PAD_REFLECT_1D_BLOCK_SIZE;
-    const int64_t tiles0 = (ne0 + bx - 1) / bx;
-    const dpct::dim3 grid_dims((unsigned)(ne01 * tiles0), (unsigned)ne02,
-                               (unsigned)ne03);
-    const dpct::dim3 block_dims((unsigned)bx, 1, 1);
 
     stream->submit([&](sycl::handler &cgh) {
         auto src0_data_ct0 = src0->data;
@@ -87,14 +67,14 @@ void ggml_sycl_op_pad_reflect_1d(ggml_backend_sycl_context &ctx,
         auto dst_nb_ct13 = dst->nb[2];
         auto dst_nb_ct14 = dst->nb[3];
 
-        cgh.parallel_for(sycl::nd_range<3>(grid_dims * block_dims, block_dims),
-                         [=](sycl::nd_item<3> item_ct1) {
+        // one work-item per element, blocks of a fixed size overflow the global size with many rows
+        cgh.parallel_for(sycl::range<3>(ne03 * ne02, ne01, ne0),
+                         [=](sycl::item<3> item_ct1) {
                              pad_reflect_1d_kernel_f32(
-                                 src0_data_ct0, dst_data_ct1, ne0, ne00,
-                                 ne01_packed, ne02, ne03, src0_nb_ct7,
-                                 src0_nb_ct8, src0_nb_ct9, src0_nb_ct10,
-                                 dst_nb_ct11, dst_nb_ct12, dst_nb_ct13,
-                                 dst_nb_ct14, p0, p1, item_ct1);
+                                 src0_data_ct0, dst_data_ct1, ne00, ne02,
+                                 src0_nb_ct7, src0_nb_ct8, src0_nb_ct9,
+                                 src0_nb_ct10, dst_nb_ct11, dst_nb_ct12,
+                                 dst_nb_ct13, dst_nb_ct14, p0, item_ct1);
                          });
     });
 }
